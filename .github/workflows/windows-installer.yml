@@ -109,6 +109,36 @@ jobs:
         shell: cmd
         run: installer\build_windows.bat "%MODEL_PARTS_DIR%"
 
+      # 만든 설치파일을 조용히 설치하고(관리자 권한 없이), 설치된 프로그램을 띄워 가짜 개인정보 엑셀을
+      # 끝까지 처리한 뒤 제거한다. 실제 모델이 잡혀야 통과한다.
+      - name: Install silently and run E2E (with model)
+        timeout-minutes: 30
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          $setup = (Get-ChildItem release -Filter '*.exe' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+          $dir = Join-Path $env:RUNNER_TEMP 'voc-installed'
+          $p = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=`"$dir`"") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "silent install failed (exit $($p.ExitCode))" }
+          foreach ($need in 'voc-masker.exe', 'models\office-bert\engine.json', 'models\office-bert\adapter.py') {
+            if (-not (Test-Path -LiteralPath (Join-Path $dir $need))) { throw "installed tree is missing $need" }
+          }
+          Write-Host "installed to $dir"
+          $py = Join-Path $PWD 'backend\.venv\Scripts\python.exe'
+          $report = Join-Path $env:RUNNER_TEMP 'e2e-installed.json'
+          & $py installer/e2e_smoke.py --exe (Join-Path $dir 'voc-masker.exe') --require-model --out $report
+          $code = $LASTEXITCODE
+          if (Test-Path $report) { Get-Content -LiteralPath $report -Raw -Encoding UTF8 }
+          # 제거까지 확인한다(성공·실패와 상관없이 시도)
+          $un = Join-Path $dir 'unins000.exe'
+          if (Test-Path $un) {
+            $u = Start-Process -FilePath $un -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
+            Write-Host "uninstall exit: $($u.ExitCode)"
+            Start-Sleep -Seconds 3
+            if (Test-Path (Join-Path $dir 'voc-masker.exe')) { Write-Host '::warning::voc-masker.exe still exists after uninstall' }
+          }
+          if ($code -ne 0) { throw "E2E smoke failed (exit $code)" }
+
       - name: List the installer
         run: |
           $f = Get-ChildItem release -Filter '*.exe' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
