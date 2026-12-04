@@ -80,7 +80,7 @@ class JobIdFormatTests(unittest.TestCase):
                     validate_job_id(value)
 
     def test_inside(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             base = Path(tmp)
             self.assertEqual(inside(base, "a.db"), base.resolve() / "a.db")
             for parts in (("..",), (".",), ("a", "b"), ("../x",), ("/etc/passwd",)):

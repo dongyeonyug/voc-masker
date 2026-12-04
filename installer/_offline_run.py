@@ -27,6 +27,11 @@ STEP = "  {:<34} {:>7.2f}초  {}"
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):  # 윈도우 콘솔에서 한글·기호 출력이 깨져 중단되지 않게 한다
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     t_all = time.time()
 
     # 0) 루프백을 올린다.

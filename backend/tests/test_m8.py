@@ -22,7 +22,7 @@ class BrokenEngine(regex_only.Engine):
 
 class SafetyTest(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix='voc-m8-')
+        self.temp = tempfile.TemporaryDirectory(prefix='voc-m8-', ignore_cleanup_errors=True)
         self.root = Path(self.temp.name)
         self.paths = config.Paths()
         self.paths.data = self.root / 'data'

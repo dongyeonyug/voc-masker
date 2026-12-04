@@ -109,7 +109,7 @@ def _targets():
     """(모델 소스 여부, 경로, 표시 이름). VOCMASK_MODELS_DIR 이 있으면 그 폴더도 본다."""
     for pattern in SOURCE_GLOBS:
         for path in sorted(ROOT.glob(pattern)):
-            yield pattern == MODEL_GLOB, path, str(path.relative_to(ROOT))
+            yield pattern == MODEL_GLOB, path, path.relative_to(ROOT).as_posix()
     env = os.environ.get("VOCMASK_MODELS_DIR")
     if env:
         base = Path(env).resolve()
@@ -206,7 +206,7 @@ def check_fonts() -> None:
             continue
         text = f.read_text(encoding="utf-8", errors="replace")
         if "@import" in text or "fonts.googleapis" in text or "@font-face" in text:
-            external.append(str(f.relative_to(ROOT)))
+            external.append(f.relative_to(ROOT).as_posix())
     if external:
         print(f"    @font-face 또는 외부 폰트 참조: {external}")
         add("note", ", ".join(external), "폰트 참조가 있습니다 — 로컬 파일인지 확인하세요")
@@ -271,7 +271,17 @@ def report() -> int:
     return 0
 
 
+def _utf8_stdout() -> None:
+    """윈도우 콘솔(cp949/cp1252)에서 한글·기호 출력이 깨져 중단되지 않게 한다."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
 def main() -> int:
+    _utf8_stdout()
     ap = argparse.ArgumentParser(description="오프라인 감사")
     ap.add_argument("--run", action="store_true", help="네트워크를 끊고 실행까지 해본다")
     args = ap.parse_args()

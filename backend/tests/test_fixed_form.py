@@ -29,7 +29,7 @@ class FixedFormTest(unittest.TestCase):
     def setUp(self):
         self._env = os.environ.get('VOCMASK_FIXED_FORM')
         os.environ['VOCMASK_FIXED_FORM'] = '1'
-        self.temp = tempfile.TemporaryDirectory(prefix='voc-fixed-')
+        self.temp = tempfile.TemporaryDirectory(prefix='voc-fixed-', ignore_cleanup_errors=True)
         self.paths = config.Paths()
         self.paths.data = Path(self.temp.name) / 'data'
         self.paths.uploads = self.paths.data / 'uploads'

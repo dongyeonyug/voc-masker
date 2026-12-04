@@ -161,7 +161,7 @@ def version(path: Path) -> int:
 
 class V2FixtureMigrationTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="voc-s5-")
+        self.temp = tempfile.TemporaryDirectory(prefix="voc-s5-", ignore_cleanup_errors=True)
         self.root = Path(self.temp.name)
         self.path = make_v2_work_db(self.root / "work" / "20261202_101010_ab12.db")
 
@@ -311,7 +311,7 @@ class RealJobRoundTripTests(unittest.TestCase):
     """실제 작업(300행) 결과를 v2 모양으로 되돌렸다가 다시 올려도 검수 서비스 결과가 같다."""
 
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="voc-s5-job-")
+        self.temp = tempfile.TemporaryDirectory(prefix="voc-s5-job-", ignore_cleanup_errors=True)
         root = Path(self.temp.name)
         paths = config.Paths()
         paths.data = root / "data"

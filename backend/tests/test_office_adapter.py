@@ -45,7 +45,7 @@ def snapshot() -> dict:
 
 class OfficeAdapterTest(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="voc-office-")
+        self.temp = tempfile.TemporaryDirectory(prefix="voc-office-", ignore_cleanup_errors=True)
         self.model_dir = Path(self.temp.name)
         self.before = snapshot()
 

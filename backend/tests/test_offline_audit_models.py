@@ -66,7 +66,7 @@ def scan(module) -> list[tuple[str, str, str]]:
 
 class StaticModelScanTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="voc-audit-")
+        self.temp = tempfile.TemporaryDirectory(prefix="voc-audit-", ignore_cleanup_errors=True)
         self.root = Path(self.temp.name)
         self.models = make_stub_models(self.root)
 
@@ -130,7 +130,7 @@ class OfflineRunTests(unittest.TestCase):
     """--run 경로: VOCMASK_MODELS_DIR 의 엔진(스텁 office-bert)으로 전 구간을 돈다."""
 
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="voc-audit-run-")
+        self.temp = tempfile.TemporaryDirectory(prefix="voc-audit-run-", ignore_cleanup_errors=True)
         self.root = Path(self.temp.name)
 
     def tearDown(self):

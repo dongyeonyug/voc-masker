@@ -72,7 +72,7 @@ def spy_steps(steps):
 
 class MigrationTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="voc_mig_")
+        self.temp = tempfile.TemporaryDirectory(prefix="voc_mig_", ignore_cleanup_errors=True)
         self.root = Path(self.temp.name)
         self.app_db = self.root / "data" / "app.db"
 

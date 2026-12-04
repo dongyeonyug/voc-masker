@@ -114,7 +114,7 @@ def user_version(path: Path) -> int:
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="voc-deid-")
+        self.temp = tempfile.TemporaryDirectory(prefix="voc-deid-", ignore_cleanup_errors=True)
         self.root = Path(self.temp.name)
         self.paths = make_paths(self.root)
         self.paths.data.mkdir(parents=True)

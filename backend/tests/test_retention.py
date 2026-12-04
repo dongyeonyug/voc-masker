@@ -62,7 +62,7 @@ def _at(value: datetime):
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="voc-retention-")
+        self.temp = tempfile.TemporaryDirectory(prefix="voc-retention-", ignore_cleanup_errors=True)
         self.root = Path(self.temp.name)
         self.paths = _make_paths(self.root)
         self.session = models.make_session_factory(self.paths.app_db_url)
@@ -504,7 +504,8 @@ class VerifierFixTests(Base):
         self.assertNotIn("원본", text)
 
     def test_open_existing_with_special_characters_in_path(self):
-        folder = self.root / "a b#c%d?e"
+        # 윈도우 파일 이름에는 ? 를 쓸 수 없다
+        folder = self.root / ("a b#c%d" if sys.platform == "win32" else "a b#c%d?e")
         folder.mkdir()
         target = folder / "w.db"
         WorkDB(target).close()
@@ -549,6 +550,8 @@ class FailureTests(Base):
         self.assertEqual(self.audits(job, "purge_failed"), [retention.E_PURGE_PARTIAL])
         self.assertEqual(self.audits(job, "purged"), [])
         self.assertIsNone(self.runner.get(job))
+        if sys.platform == "win32":
+            holder.close()  # 윈도우는 열린 파일을 지우지 못하므로 잡고 있던 연결을 먼저 닫는다
         got = self.sweep(now)
         self.assertEqual(got["purged"], [job])
         self.assertGone(job)
@@ -654,6 +657,7 @@ class TimeTests(Base):
             retention.purge_job_safely(job, "user", _at(naive), **self.ctx())
         self.assertKept(job)
 
+    @unittest.skipIf(sys.platform == "win32", "time.tzset 은 윈도우에 없다")
     def test_local_timezone_does_not_change_results(self):
         previous = os.environ.get("TZ")
         results = {}

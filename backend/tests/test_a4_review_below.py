@@ -117,7 +117,7 @@ class EngineMetaTests(unittest.TestCase):
         self.assertEqual(set(info), {"name", "version", "types", "spec"})
 
     def test_registry_sets_table_and_hides_key_from_adapter(self):
-        with tempfile.TemporaryDirectory(prefix="voc-a4-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="voc-a4-", ignore_cleanup_errors=True) as tmp:
             folder = Path(tmp) / "spy"
             folder.mkdir()
             (folder / "engine.json").write_text(json.dumps({
@@ -167,7 +167,7 @@ class ScoredEngine(regex_only.Engine):
 
 class JobLevelTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="voc-a4-job-")
+        self.temp = tempfile.TemporaryDirectory(prefix="voc-a4-job-", ignore_cleanup_errors=True)
         root = Path(self.temp.name)
         paths = config.Paths()
         paths.data = root / "data"

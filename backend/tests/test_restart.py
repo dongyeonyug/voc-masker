@@ -51,7 +51,7 @@ def _new_id(suffix: str) -> str:
 
 class RestartBase(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="voc-restart-")
+        self.temp = tempfile.TemporaryDirectory(prefix="voc-restart-", ignore_cleanup_errors=True)
         self.root = Path(self.temp.name)
         self.paths = _make_paths(self.root)
         self.session = models.make_session_factory(self.paths.app_db_url)

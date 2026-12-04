@@ -83,7 +83,7 @@ def _xlsx_bytes() -> bytes:
 
 class RegistryUnitTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="voc_reg_")
+        self.temp = tempfile.TemporaryDirectory(prefix="voc_reg_", ignore_cleanup_errors=True)
         self.models = Path(self.temp.name) / "models"
         self.models.mkdir()
 
@@ -248,7 +248,7 @@ class HttpTests(unittest.TestCase):
         self.assertTrue(self.server.started)
 
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="voc_reg_http_")
+        self.temp = tempfile.TemporaryDirectory(prefix="voc_reg_http_", ignore_cleanup_errors=True)
         self.models = Path(self.temp.name) / "models"
         self.models.mkdir()
         self.server = None

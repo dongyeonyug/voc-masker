@@ -33,7 +33,7 @@ from app.store import models
 
 class SpreadsheetTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="voc_grid_")
+        self.temp = tempfile.TemporaryDirectory(prefix="voc_grid_", ignore_cleanup_errors=True)
         root = Path(self.temp.name)
         self.paths = config.Paths()
         self.paths.data = root / "data"

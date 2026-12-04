@@ -20,7 +20,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 class MaskCliTest(unittest.TestCase):
     def test_dry_run_with_dummy_engine(self):
-        with tempfile.TemporaryDirectory(prefix="voc-cli-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="voc-cli-", ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             src = root / "in.xlsx"
             wb = Workbook()
