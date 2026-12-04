@@ -1,0 +1,75 @@
+# 파이썬
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.eggs/
+
+# 환경변수와 비밀 설정
+.env
+.env.*
+!.env.example
+
+# 로그와 테스트 결과
+*.log
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# 임시 파일
+*.tmp
+*.swp
+*.swo
+*.bak
+
+# 데이터 — 개인정보가 들어갈 수 있다. 절대 커밋하지 않는다
+backend/data/
+data/
+*.db
+*.db-wal
+*.db-shm
+*.xlsx
+*.xlsm
+*.xls
+!backend/tests/fixtures/*.xlsx
+
+# 엔진 — 용량이 크고 별도 배포한다
+# 모델 팀이 전달한 압축 조각과 합친 ZIP 도 올리지 않는다
+*.part[0-9]*
+model.zip
+models/*/*
+!models/README.md
+# office-bert: 메타데이터와 어댑터만 추적한다. vendor/와 가중치는 올리지 않는다(U5)
+!models/office-bert/engine.json
+!models/office-bert/adapter.py
+
+# 프론트
+node_modules/
+frontend/dist/
+
+# 패키징
+build/
+dist/
+*.spec.bak
+# 휠은 커밋한다 — 오프라인 PC 에서 받을 방법이 없기 때문이다 (현재 약 9MB, Python 3.11 용. 3.12 용으로 다시 받으면 torch 를 뺀 나머지가 약 0.2GB 가 될 수 있다)
+!backend/wheels/**/*.whl
+# 단, torch(+cpu) 휠은 크기가 커서 올리지 않는다. installer/fetch_wheels 로 받는다 (바로 위의 허용 규칙보다 뒤에 와야 한다)
+backend/wheels/**/torch-*.whl
+# 설치파일·자가 점검 결과 등 빌드 산출물 (installer/build_windows.bat 이 만든다)
+release/
+
+# OS / 에디터
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# 로컬 실행용 폴더(가상환경·모델 사본·데이터·로그) — scripts/local.sh 가 만든다
+local/
+
+# OMC 작업 로그·세션 상태 (어느 폴더에 있어도 올리지 않는다)
+.omc/

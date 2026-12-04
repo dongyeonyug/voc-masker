@@ -1,0 +1,12 @@
+# 백엔드 런타임 의존성.
+# 오프라인 설치용 휠은 wheels/<platform>/ 에 모아둔다.
+#
+#   윈도우:  pip install --no-index --find-links wheels\win_amd64 -r requirements.txt
+#   확인:    python installer/offline_audit.py --run
+#
+# 버전을 고정한다. 오프라인 설치는 버전이 흔들리면 그대로 깨진다.
+fastapi==0.143.0
+uvicorn==0.46.0
+python-multipart==0.0.26
+openpyxl==3.1.5
+SQLAlchemy==2.1.4

@@ -1,0 +1,4 @@
+# 설치파일을 만들 때만 필요하다. 설치 대상 PC 에는 필요 없다.
+-r requirements.txt
+-r requirements-model.txt
+pyinstaller==6.22.3

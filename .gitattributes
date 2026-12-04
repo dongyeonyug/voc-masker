@@ -1,0 +1,5 @@
+# Windows 도구가 읽는 파일의 줄바꿈을 고정한다 (UTF-8 BOM 은 파일 자체에 있다. 건드리지 않는다)
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.iss text eol=crlf
+*.sh text eol=lf

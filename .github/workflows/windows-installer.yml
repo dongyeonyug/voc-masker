@@ -1,0 +1,124 @@
+# Windows 설치파일 빌드 (모델 포함).
+#
+# 전제와 범위 (U5 변경, U6)
+#  - 이 저장소는 private 이어야 한다. 아래 확인 스텝이 private 이 아니면 실패시킨다.
+#  - 사용자 결정(2026-12-04): 모델을 이 비공개 저장소의 Release 첨부로 올려도 된다.
+#    모델은 git 에 들어가지 않는다. Release 에 model.part001, model.part002 만 첨부하고,
+#    이 흐름이 내려받아 installer\build_windows.bat 로 합친다(합치기 전에 SHA256 을 대조한다).
+#  - 실제 민원 데이터(엑셀)는 이 저장소에도 이 흐름에도 들어오지 않는다. windows-build.yml 의 가드가 막는다.
+#  - 산출물은 설치파일(.exe) 하나이고 보관은 1일이다. 내려받은 뒤 바로 지운다.
+#  - 수동 실행만 한다(workflow_dispatch).
+name: windows-installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      model_release_tag:
+        description: '모델 part 파일이 첨부된 Release 태그'
+        required: true
+        default: 'model-v1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Guard - repository must be private
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $private = gh api "repos/${{ github.repository }}" --jq '.private'
+          if ($LASTEXITCODE) { throw 'could not read repository visibility' }
+          if ($private -ne 'true') { throw 'Repository is not private. A model must never be built from a public repository.' }
+          Write-Host 'repository is private'
+
+      # 데이터와 큰 파일이 추적 중이면 실패한다(windows-build.yml 과 같은 규칙, 모델 part 는 git 에 없어야 한다).
+      - name: Guard - no data, model, or large file in the tree
+        run: |
+          [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
+          $OutputEncoding = [Text.UTF8Encoding]::new()
+          $files = @(git -c core.quotePath=false ls-files)
+          if ($LASTEXITCODE) { throw 'git ls-files failed' }
+          if ($files.Count -eq 0) { throw 'git ls-files returned nothing' }
+          $bad = @()
+          foreach ($f in $files) {
+            if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { $bad += "unreadable path: $f"; continue }
+            $size = (Get-Item -LiteralPath $f).Length
+            if ($size -gt 20MB) { $bad += "large file ($([int]($size/1MB)) MB): $f"; continue }
+            if ($f -match '\.(pt|pth|safetensors|onnx|bin|ckpt)$') { $bad += "model artifact: $f"; continue }
+            if ($f -match '\.part\d+$') { $bad += "model part: $f"; continue }
+            if ($f -match '\.(xlsx|xlsm|xls|csv|db)$' -and $f -notmatch '^backend/tests/fixtures/') { $bad += "data file: $f"; continue }
+            if ($f -match '^data/') { $bad += "data folder: $f"; continue }
+          }
+          if ($bad.Count -gt 0) {
+            $bad | ForEach-Object { Write-Host "::error::$_" }
+            throw 'Model parts or data were found in git. They belong in the Release, not in the tree.'
+          }
+          Write-Host "tree is clean ($($files.Count) tracked files)"
+
+      - name: Download model parts from the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'model-parts'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          gh release download '${{ inputs.model_release_tag }}' --repo '${{ github.repository }}' --pattern 'model.part*' --dir $dir
+          if ($LASTEXITCODE) { throw 'release download failed' }
+          foreach ($n in 'model.part001', 'model.part002') {
+            if (-not (Test-Path -LiteralPath (Join-Path $dir $n))) { throw "$n is missing from the release" }
+          }
+          Get-ChildItem $dir | ForEach-Object { Write-Host ("{0}  {1} MB" -f $_.Name, [math]::Round($_.Length / 1MB)) }
+          "MODEL_PARTS_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Korean.isl 은 Inno Setup 6.3 이상에 들어 있다. 이미 있으면 최신으로 맞춘다.
+      - name: Inno Setup
+        run: |
+          choco upgrade innosetup -y --no-progress
+          if ($LASTEXITCODE) { throw 'Inno Setup install failed' }
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw 'ISCC.exe not found' }
+          Write-Host "ISCC: $iscc"
+
+      # 프런트 빌드, 테스트, 오프라인 감사, PyInstaller, imports 자가 점검, 모델 합치기(SHA256 대조, engine self-test),
+      # 모델 포함 오프라인 감사, Inno Setup, 크기 검사를 이 스크립트가 순서대로 하고 하나라도 실패하면 중단한다.
+      - name: Build the installer (with model)
+        shell: cmd
+        run: installer\build_windows.bat "%MODEL_PARTS_DIR%"
+
+      - name: List the installer
+        run: |
+          $f = Get-ChildItem release -Filter '*.exe' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $f) { throw 'no installer was created' }
+          Write-Host ("{0}  {1} MB" -f $f.Name, [math]::Round($f.Length / 1MB))
+          Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256 | Format-List
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voc-masker-installer-with-model
+          path: release/*.exe
+          retention-days: 1
+          if-no-files-found: error

@@ -1,0 +1,172 @@
+# Windows 번들 빌드 (모델 없음).
+#
+# 전제와 범위 (U5, U6)
+#  - 이 저장소는 private 이어야 한다. 이 파일은 만들기만 했고 아직 한 번도 실행하지 않았다.
+#    git 저장소 만들기, push, 실행, artifact 업로드는 사용자 승인 뒤에 한다.
+#  - 모델 가중치, 모델 팀 코드, 샘플 데이터는 이 흐름에 들어오지 않는다. 있으면 가드 스텝이 실패시킨다.
+#  - 산출물은 모델이 없는 번들(dist zip) 하나이고 보관은 1일이다. 모델을 넣은 설치파일은
+#    로컬에서 installer\build_windows.bat 로 만든다(docs/WINDOWS_RUNBOOK.md).
+#  - 필수 관문: --self-test=imports 가 종료 코드 0 으로 끝나야 한다(번들 안에서 torch 등이 import 되는지).
+name: windows-build
+
+# 자동 실행(push, pull_request)은 두지 않는다. 사용자 승인 뒤 수동으로만 실행한다(U6).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bundle:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    # 보안: 아래 actions 는 태그(v4, v5)로 적었다. 커밋 SHA 고정이 필요하다(승인 후 확인).
+    # 네트워크로 SHA 를 확인할 수 없는 상태에서 만든 파일이라 아직 고정하지 못했다.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # 큰 파일, 모델·가중치 형식, 모델 팀 vendor 코드, 샘플 데이터가 추적 중이면 실패한다.
+      # 한글 파일명이 이스케이프되어 검사를 건너뛰지 않도록 UTF-8 로 읽고 quotePath 를 끈다.
+      # 경로를 파일로 열 수 없으면 건너뛰지 않고 실패로 기록한다.
+      - name: Guard - no model, large file, or sample data in the tree
+        run: |
+          [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
+          $OutputEncoding = [Text.UTF8Encoding]::new()
+          $files = @(git -c core.quotePath=false ls-files)
+          if ($LASTEXITCODE) { throw 'git ls-files failed' }
+          if ($files.Count -eq 0) { throw 'git ls-files returned nothing' }
+          $bad = @()
+          foreach ($f in $files) {
+            if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { $bad += "unreadable path: $f"; continue }
+            $size = (Get-Item -LiteralPath $f).Length
+            if ($size -gt 20MB) { $bad += "large file ($([int]($size/1MB)) MB): $f"; continue }
+            if ($f -match '\.(pt|pth|safetensors|onnx|bin|ckpt)$') { $bad += "model artifact: $f"; continue }
+            if ($f -match '\.part\d+$') { $bad += "model part: $f"; continue }
+            if ($f -match '(^|/)torch-[^/]*\.whl$') { $bad += "torch wheel: $f"; continue }
+            if ($f -match '(^|/)vendor/[^/]+\.py$') { $bad += "vendor code: $f"; continue }
+            if ($f -match '\.(xlsx|xlsm|xls|csv)$' -and $f -notmatch '^backend/tests/fixtures/') { $bad += "sample data: $f"; continue }
+            if ($f -match '^data/') { $bad += "data folder: $f"; continue }
+          }
+          if ($bad.Count -gt 0) {
+            $bad | ForEach-Object { Write-Host "::error::$_" }
+            throw "Model, wheel, sample data, or an unreadable path was found in the repository. Fix it before running CI (U5/U6)."
+          }
+          Write-Host "tree is clean ($($files.Count) tracked files)"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-model.txt
+            backend/requirements-build.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend build
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE) { throw 'npm ci failed' }
+          npm run build
+          if ($LASTEXITCODE) { throw 'npm run build failed' }
+          if (-not (Test-Path dist/index.html)) { throw 'frontend/dist was not created' }
+
+      - name: Python dependencies (online, CPU torch)
+        working-directory: backend
+        run: |
+          python -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version"
+          if ($LASTEXITCODE) { throw 'Python is not 3.12' }
+          python -m pip install --upgrade pip
+          if ($LASTEXITCODE) { throw 'pip upgrade failed' }
+          python -m pip install -r requirements-build.txt
+          if ($LASTEXITCODE) { throw 'pip install failed' }
+          python -c "import torch, sys; sys.exit(0 if torch.__version__ == '2.11.0+cpu' and torch.version.cuda is None else 1)"
+          if ($LASTEXITCODE) { throw 'torch is not 2.11.0+cpu without CUDA' }
+
+      # 모델 없이 도는 스텁 테스트 전체. test_m8 은 고정 양식을 켠 상태와 끈 상태 둘 다 돌린다.
+      - name: Backend tests (stub engines)
+        working-directory: backend
+        env:
+          VOCMASK_FIXED_FORM: '1'
+        run: |
+          foreach ($t in (Get-ChildItem tests -Filter 'test_*.py' | Sort-Object Name)) {
+            $mod = "tests.$($t.BaseName)"
+            Write-Host "::group::$mod"
+            python -m $mod
+            $code = $LASTEXITCODE
+            Write-Host '::endgroup::'
+            if ($code -ne 0) { throw "$mod failed (exit $code)" }
+          }
+          $env:VOCMASK_FIXED_FORM = '0'
+          python -m tests.test_m8
+          if ($LASTEXITCODE -ne 0) { throw 'tests.test_m8 failed with VOCMASK_FIXED_FORM=0' }
+
+      - name: Offline audit
+        run: |
+          python installer/offline_audit.py
+          if ($LASTEXITCODE) { throw 'offline audit failed' }
+
+      - name: PyInstaller bundle
+        working-directory: backend
+        run: |
+          python -m PyInstaller ../installer/voc-masker.spec --noconfirm --clean
+          if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed' }
+          if (-not (Test-Path dist/voc-masker/voc-masker.exe)) { throw 'bundle was not created' }
+          $mb = [math]::Round((Get-ChildItem dist/voc-masker -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+          Write-Host "onedir size: $mb MB"
+
+      # windowed exe 는 콘솔에 쓰지 않는다. 종료 코드와 JSON 으로 판단한다(0 통과, 2 import 실패).
+      # 오류 창으로 멈추는 경우를 막으려고 대기에 시간 제한을 둔다(스텝 제한 15분, 프로세스 대기 10분).
+      - name: Self-test imports (required)
+        timeout-minutes: 15
+        run: |
+          $exe = Join-Path $PWD 'backend/dist/voc-masker/voc-masker.exe'
+          $out = Join-Path $env:RUNNER_TEMP 'self-test-imports.json'
+          $p = Start-Process -FilePath $exe -ArgumentList @('--self-test=imports', '--out', "`"$out`"") -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(600000)) {
+            try { $p.Kill() } catch { }
+            throw '--self-test=imports did not finish within 10 minutes'
+          }
+          if (Test-Path $out) { Get-Content -LiteralPath $out -Raw -Encoding UTF8 } else { Write-Host 'no result file' }
+          if ($p.ExitCode -ne 0) { throw "--self-test=imports failed (exit $($p.ExitCode))" }
+
+      # 번들에 모델이 섞여 들어가지 않았는지 확인한다.
+      - name: Guard - no model in the bundle
+        run: |
+          $root = 'backend/dist/voc-masker'
+          $hits = @(Get-ChildItem $root -Recurse -Force | Where-Object {
+            $_.Name -eq 'model_int8_script.pt' -or $_.Name -eq 'engine.json' -or $_.Name -like 'ner_trained_*'
+          })
+          if ($hits.Count -gt 0) {
+            $hits | ForEach-Object { Write-Host "::error::$($_.FullName)" }
+            throw 'A model file was found in the bundle.'
+          }
+          Write-Host 'bundle has no model'
+
+      - name: Zip the bundle
+        run: |
+          Compress-Archive -Path backend/dist/voc-masker -DestinationPath voc-masker-dist.zip -CompressionLevel Fastest
+          Write-Host ("zip size: {0} MB" -f [math]::Round((Get-Item voc-masker-dist.zip).Length / 1MB))
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voc-masker-dist-no-model
+          path: voc-masker-dist.zip
+          retention-days: 1
+          if-no-files-found: error
