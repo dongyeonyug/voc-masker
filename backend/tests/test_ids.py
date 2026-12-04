@@ -91,7 +91,7 @@ class JobIdFormatTests(unittest.TestCase):
 
 class RetentionTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="voc_ids_")
+        self.temp = tempfile.TemporaryDirectory(prefix="voc_ids_", ignore_cleanup_errors=True)
         self.paths = _make_paths(Path(self.temp.name))
         self.session = models.make_session_factory(self.paths.app_db_url)
         self.keep = _seed(self.paths)
@@ -145,7 +145,7 @@ class HttpTests(unittest.TestCase):
         import uvicorn
         from app.main import create_app
 
-        self.temp = tempfile.TemporaryDirectory(prefix="voc_ids_http_")
+        self.temp = tempfile.TemporaryDirectory(prefix="voc_ids_http_", ignore_cleanup_errors=True)
         self.paths = _make_paths(Path(self.temp.name))
         self.keep = _seed(self.paths)
         previous = config.PATHS

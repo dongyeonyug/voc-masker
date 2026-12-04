@@ -104,17 +104,20 @@ jobs:
         env:
           VOCMASK_FIXED_FORM: '1'
         run: |
+          # 한 모듈이 실패해도 끝까지 돌려 실패 목록을 한 번에 본다(윈도우 첫 실행에서 여러 곳이 깨질 수 있다)
+          $failed = @()
           foreach ($t in (Get-ChildItem tests -Filter 'test_*.py' | Sort-Object Name)) {
             $mod = "tests.$($t.BaseName)"
             Write-Host "::group::$mod"
             python -m $mod
             $code = $LASTEXITCODE
             Write-Host '::endgroup::'
-            if ($code -ne 0) { throw "$mod failed (exit $code)" }
+            if ($code -ne 0) { $failed += $mod; Write-Host "::error::$mod failed (exit $code)" }
           }
           $env:VOCMASK_FIXED_FORM = '0'
           python -m tests.test_m8
-          if ($LASTEXITCODE -ne 0) { throw 'tests.test_m8 failed with VOCMASK_FIXED_FORM=0' }
+          if ($LASTEXITCODE -ne 0) { $failed += 'tests.test_m8 (VOCMASK_FIXED_FORM=0)' }
+          if ($failed.Count -gt 0) { throw ("failed: " + ($failed -join ', ')) }
 
       - name: Offline audit
         run: |
