@@ -141,11 +141,21 @@ jobs:
           & $probe -s -m 10 -o NUL https://example.com
           if ($LASTEXITCODE -eq 0) { throw 'the firewall rule did not block the probe, so the offline test is not valid' }
           Write-Host 'firewall block works (probe was blocked, original curl was not)'
-          # 2) 설치된 프로그램의 외부 통신을 막는다
-          New-NetFirewallRule -DisplayName 'voc-test-block-app' -Direction Outbound -Action Block -Program (Join-Path $env:VOC_DIR 'voc-masker.exe') | Out-Null
+          $global:LASTEXITCODE = 0   # 막힌 probe 의 종료 코드가 이 단계의 결과로 새어 나가지 않게 한다
+          # 2) 방화벽 기록이 실제로 남는지 확인한다. 막힌 probe 의 시도가 기록에 나타나야 한다(기록은 늦게 쓰일 수 있다)
           $log = "$env:SystemRoot\System32\LogFiles\Firewall\pfirewall.log"
+          $works = $false
+          for ($i = 0; $i -lt 30 -and -not $works; $i++) {
+            Start-Sleep -Seconds 2
+            if (Test-Path $log) { $works = @(Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -match '\sDROP\s' -and $_ -match '\sSEND\s*$' }).Count -gt 0 }
+          }
+          Write-Host "firewall log records blocked attempts: $works"
           $count = if (Test-Path $log) { @(Get-Content $log).Count } else { 0 }
+          "FW_LOG_WORKS=$works" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "FW_LOG_START=$count" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # 3) 설치된 프로그램의 외부 통신을 막는다
+          New-NetFirewallRule -DisplayName 'voc-test-block-app' -Direction Outbound -Action Block -Program (Join-Path $env:VOC_DIR 'voc-masker.exe') | Out-Null
+          exit 0
 
       - name: E2E API (with model, network blocked, Korean path)
         timeout-minutes: 30
@@ -181,10 +191,13 @@ jobs:
           $log = "$env:SystemRoot\System32\LogFiles\Firewall\pfirewall.log"
           if (-not (Test-Path $log)) { Write-Host '::warning::firewall log not found, cannot confirm'; exit 0 }
           $start = [int]($env:FW_LOG_START)
+          Start-Sleep -Seconds 20   # 기록은 조금 늦게 쓰인다
           $new = @(Get-Content $log | Select-Object -Skip $start)
           $drops = @($new | Where-Object { $_ -match '\sDROP\s' -and $_ -match '\sSEND\s*$' })
           Write-Host "firewall log lines since the block: $($new.Count), blocked outbound attempts: $($drops.Count)"
-          if ($drops.Count -gt 0) {
+          if ($env:FW_LOG_WORKS -ne 'True') {
+            Write-Host '::warning::the firewall log did not record the probe, so this check is not conclusive'
+          } elseif ($drops.Count -gt 0) {
             $drops | Select-Object -First 20 | ForEach-Object { Write-Host "::error::$_" }
             throw 'The app tried to connect outside while its network was blocked.'
           }
