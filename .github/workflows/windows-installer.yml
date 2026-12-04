@@ -109,35 +109,105 @@ jobs:
         shell: cmd
         run: installer\build_windows.bat "%MODEL_PARTS_DIR%"
 
-      # 만든 설치파일을 조용히 설치하고(관리자 권한 없이), 설치된 프로그램을 띄워 가짜 개인정보 엑셀을
-      # 끝까지 처리한 뒤 제거한다. 실제 모델이 잡혀야 통과한다.
-      - name: Install silently and run E2E (with model)
+      # ---- 설치된 프로그램 점검 ----------------------------------------------------------
+      # 설치 위치와 데이터 위치를 일부러 한글·공백이 든 경로로 잡는다(한글 사용자명 PC 에서 흔한 오류를 미리 본다).
+      # 프로그램의 외부 통신은 방화벽으로 막고, 점검 중 막힌 시도가 있었는지 방화벽 기록으로 확인한다.
+      - name: Silent install (Korean and space in the path)
+        timeout-minutes: 15
+        run: |
+          $setup = (Get-ChildItem release -Filter '*.exe' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+          $dir = Join-Path $env:RUNNER_TEMP '사용자 테스트\VOC Masker'
+          $lad = Join-Path $env:RUNNER_TEMP '홍 길동\AppData\Local'
+          New-Item -ItemType Directory -Force -Path $lad | Out-Null
+          $p = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=`"$dir`"") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "silent install failed (exit $($p.ExitCode))" }
+          foreach ($need in 'voc-masker.exe', 'models\office-bert\engine.json', 'models\office-bert\adapter.py', 'unins000.exe') {
+            if (-not (Test-Path -LiteralPath (Join-Path $dir $need))) { throw "installed tree is missing $need" }
+          }
+          Write-Host "installed to $dir"
+          "VOC_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "VOC_LAD=$lad" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Firewall - block the app's network (and prove the block works)
+        timeout-minutes: 10
+        run: |
+          Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True -LogBlocked True
+          # 1) 방화벽 규칙이 이 서버에서 실제로 막는지 먼저 증명한다. curl 사본을 막고, 원본은 막지 않는다.
+          $probe = Join-Path $env:RUNNER_TEMP 'probe-curl.exe'
+          Copy-Item "$env:SystemRoot\System32\curl.exe" $probe
+          & "$env:SystemRoot\System32\curl.exe" -s -m 15 -o NUL -w "%{http_code}`n" https://example.com
+          if ($LASTEXITCODE -ne 0) { throw 'baseline curl cannot reach the internet, so the block test would prove nothing' }
+          New-NetFirewallRule -DisplayName 'voc-test-block-probe' -Direction Outbound -Action Block -Program $probe | Out-Null
+          & $probe -s -m 10 -o NUL https://example.com
+          if ($LASTEXITCODE -eq 0) { throw 'the firewall rule did not block the probe, so the offline test is not valid' }
+          Write-Host 'firewall block works (probe was blocked, original curl was not)'
+          # 2) 설치된 프로그램의 외부 통신을 막는다
+          New-NetFirewallRule -DisplayName 'voc-test-block-app' -Direction Outbound -Action Block -Program (Join-Path $env:VOC_DIR 'voc-masker.exe') | Out-Null
+          $log = "$env:SystemRoot\System32\LogFiles\Firewall\pfirewall.log"
+          $count = if (Test-Path $log) { @(Get-Content $log).Count } else { 0 }
+          "FW_LOG_START=$count" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: E2E API (with model, network blocked, Korean path)
         timeout-minutes: 30
         env:
           PYTHONUTF8: '1'
         run: |
-          $setup = (Get-ChildItem release -Filter '*.exe' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
-          $dir = Join-Path $env:RUNNER_TEMP 'voc-installed'
-          $p = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=`"$dir`"") -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "silent install failed (exit $($p.ExitCode))" }
-          foreach ($need in 'voc-masker.exe', 'models\office-bert\engine.json', 'models\office-bert\adapter.py') {
-            if (-not (Test-Path -LiteralPath (Join-Path $dir $need))) { throw "installed tree is missing $need" }
-          }
-          Write-Host "installed to $dir"
           $py = Join-Path $PWD 'backend\.venv\Scripts\python.exe'
           $report = Join-Path $env:RUNNER_TEMP 'e2e-installed.json'
-          & $py installer/e2e_smoke.py --exe (Join-Path $dir 'voc-masker.exe') --require-model --out $report
+          & $py installer/e2e_smoke.py --exe (Join-Path $env:VOC_DIR 'voc-masker.exe') --require-model --localappdata $env:VOC_LAD --out $report
           $code = $LASTEXITCODE
           if (Test-Path $report) { Get-Content -LiteralPath $report -Raw -Encoding UTF8 }
-          # 제거까지 확인한다(성공·실패와 상관없이 시도)
-          $un = Join-Path $dir 'unins000.exe'
+          if ($code -ne 0) { throw "E2E API failed (exit $code)" }
+
+      - name: E2E UI (Edge, with model, network blocked)
+        timeout-minutes: 30
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          $py = Join-Path $PWD 'backend\.venv\Scripts\python.exe'
+          & $py -m pip install --quiet playwright
+          if ($LASTEXITCODE) { throw 'pip install playwright failed' }
+          $report = Join-Path $env:RUNNER_TEMP 'e2e-ui.json'
+          $shots = Join-Path $PWD 'ui-shots'
+          & $py installer/e2e_ui.py --exe (Join-Path $env:VOC_DIR 'voc-masker.exe') --browser msedge --require-model --localappdata $env:VOC_LAD --shots $shots --work $env:RUNNER_TEMP --out $report
+          $code = $LASTEXITCODE
+          if (Test-Path $report) { Get-Content -LiteralPath $report -Raw -Encoding UTF8 }
+          if ($code -ne 0) { throw "E2E UI failed (exit $code)" }
+
+      # 방화벽이 막은 '나가는' 연결 기록이 하나라도 있으면 프로그램이 밖으로 나가려 한 것이다.
+      - name: Firewall log - the app must not have tried to reach the network
+        if: ${{ !cancelled() }}
+        run: |
+          $log = "$env:SystemRoot\System32\LogFiles\Firewall\pfirewall.log"
+          if (-not (Test-Path $log)) { Write-Host '::warning::firewall log not found, cannot confirm'; exit 0 }
+          $start = [int]($env:FW_LOG_START)
+          $new = @(Get-Content $log | Select-Object -Skip $start)
+          $drops = @($new | Where-Object { $_ -match '\sDROP\s' -and $_ -match '\sSEND\s*$' })
+          Write-Host "firewall log lines since the block: $($new.Count), blocked outbound attempts: $($drops.Count)"
+          if ($drops.Count -gt 0) {
+            $drops | Select-Object -First 20 | ForEach-Object { Write-Host "::error::$_" }
+            throw 'The app tried to connect outside while its network was blocked.'
+          }
+
+      - name: Uninstall
+        if: ${{ !cancelled() }}
+        run: |
+          $un = Join-Path $env:VOC_DIR 'unins000.exe'
           if (Test-Path $un) {
             $u = Start-Process -FilePath $un -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
             Write-Host "uninstall exit: $($u.ExitCode)"
             Start-Sleep -Seconds 3
-            if (Test-Path (Join-Path $dir 'voc-masker.exe')) { Write-Host '::warning::voc-masker.exe still exists after uninstall' }
+            if (Test-Path (Join-Path $env:VOC_DIR 'voc-masker.exe')) { throw 'voc-masker.exe still exists after uninstall' }
           }
-          if ($code -ne 0) { throw "E2E smoke failed (exit $code)" }
+
+      - name: Upload UI screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: ui-shots/*.png
+          retention-days: 1
+          if-no-files-found: ignore
 
       - name: List the installer
         run: |

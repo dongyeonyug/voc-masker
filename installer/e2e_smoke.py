@@ -132,6 +132,27 @@ def all_text(xlsx: bytes) -> list[tuple[str, str, str]]:
     return out
 
 
+def launch(exe: Path, args: argparse.Namespace) -> tuple[subprocess.Popen, int]:
+    """exe 를 --no-browser 로 띄운다. 앱은 지정한 포트가 막혀 있으면 조용히 다른 포트로 옮겨 가므로
+    비어 있는 포트를 먼저 골라 쓴다. --data-dir / --localappdata 로 데이터 위치를 바꿀 수 있다."""
+    env = os.environ.copy()
+    env.pop("VOCMASK_MODELS_DIR", None)
+    if getattr(args, "data_dir", ""):
+        env["VOCMASK_DATA_DIR"] = str(Path(args.data_dir).resolve())
+    if getattr(args, "localappdata", ""):
+        # 한글·공백이 든 사용자 폴더를 흉내 낸다. 앱은 %LOCALAPPDATA%\voc-masker 에 데이터와 로그를 둔다
+        Path(args.localappdata).mkdir(parents=True, exist_ok=True)
+        env["LOCALAPPDATA"] = str(Path(args.localappdata).resolve())
+    port = args.port
+    if not port:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+    proc = subprocess.Popen([str(exe), "--no-browser", "--port", str(port)], env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(exe.parent))
+    return proc, port
+
+
 def run(args: argparse.Namespace) -> dict:
     report: dict = {"steps": []}
     exe = Path(args.exe).resolve()
@@ -141,18 +162,7 @@ def run(args: argparse.Namespace) -> dict:
     make_fixture(src)
     src_hash = hashlib.sha256(src.read_bytes()).hexdigest()
 
-    env = os.environ.copy()
-    env.pop("VOCMASK_MODELS_DIR", None)
-    if args.data_dir:
-        env["VOCMASK_DATA_DIR"] = str(Path(args.data_dir).resolve())
-    port = args.port
-    if not port:
-        # 앱은 지정한 포트가 막혀 있으면 조용히 다른 포트로 옮겨 가므로, 비어 있는 포트를 먼저 골라 쓴다
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            port = probe.getsockname()[1]
-    proc = subprocess.Popen([str(exe), "--no-browser", "--port", str(port)], env=env,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(exe.parent))
+    proc, port = launch(exe, args)
     try:
         client = Client(f"http://127.0.0.1:{port}")
         log("[1] 서버 시작")
@@ -256,6 +266,7 @@ def main() -> int:
     ap.add_argument("--exe", required=True)
     ap.add_argument("--port", type=int, default=0, help="0 이면 비어 있는 포트를 고른다")
     ap.add_argument("--data-dir", default="")
+    ap.add_argument("--localappdata", default="", help="자식 프로세스의 LOCALAPPDATA 를 이 폴더로 바꾼다(한글·공백 경로 시험)")
     ap.add_argument("--require-model", action="store_true", help="더미가 아니라 실제 모델이 잡혀야 한다")
     ap.add_argument("--allow-dummy", action="store_true", help="모델 없는 번들이면 더미 엔진으로 도는 것을 허용")
     ap.add_argument("--start-timeout", type=float, default=300)
