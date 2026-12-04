@@ -12,6 +12,7 @@
 # 모델 팀 목록에 있는 accelerate 는 사무용 경로(variants.Office)가 쓰지 않아 넣지 않았다.
 # 전이 의존성은 torch 2.11.0 / transformers 4.57.6 을 풀었을 때의 버전으로 고정했다.
 # Windows 에서 해석이 실패하면 fetch_wheels 의 오류 메시지를 보고 이 파일과 함께 바꾼다.
+# setuptools: torch 2.11.0+cpu 가 setuptools<82 를 요구해 84.0.0 이면 해석이 실패한다(CI 에서 확인). 80.9.0 으로 낮췄다.
 --extra-index-url https://download.pytorch.org/whl/cpu
 
 torch==2.11.0+cpu
@@ -43,4 +44,4 @@ networkx==3.7
 Jinja2==3.1.6
 MarkupSafe==3.0.4
 typing_extensions==4.16.0
-setuptools==84.0.0
+setuptools==80.9.0
