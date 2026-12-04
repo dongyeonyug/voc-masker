@@ -68,3 +68,9 @@ export const InboxIcon = () => (
     <path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6Z" />
   </svg>
 );
+export const PowerIcon = () => (
+  <svg {...base}>
+    <path d="M12 3v9" />
+    <path d="M18.4 6.6a9 9 0 1 1-12.8 0" />
+  </svg>
+);

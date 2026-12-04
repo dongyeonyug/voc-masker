@@ -10,7 +10,9 @@
   4) '표 크기 초기화'로 원래 크기로 돌아오는지 확인한다
   5) 다운로드 창에서 결과 엑셀을 받아 전화번호·이메일이 남지 않았는지 확인한다
   6) 브라우저가 127.0.0.1 밖으로 요청을 보내지 않았는지, 화면 오류가 없었는지 확인한다
-  7) 단계마다 화면 캡처를 남긴다
+  7) 헤더의 종료 버튼(아이콘만, 마우스를 올리면 '프로그램 종료')이 있는지, 이미 켜진 상태에서 한 번 더 실행하면
+     새 서버 없이 끝나는지, 버튼을 누르면 서버가 스스로 종료되는지 확인한다
+  8) 단계마다 화면 캡처를 남긴다
 
 종료 코드: 0 통과, 1 실패. playwright 가 필요하다(pip install playwright). 브라우저는 시스템에 있는 것을 쓴다.
 """
@@ -29,6 +31,17 @@ import e2e_smoke as smoke  # noqa: E402
 from e2e_smoke import Client, Fail, check, log  # noqa: E402
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
+
+
+def smoke_alive(base: str) -> bool:
+    """base 주소의 서버가 아직 응답하는지(소켓만 연다)."""
+    import socket
+    u = urlparse(base)
+    try:
+        with socket.create_connection((u.hostname, u.port), timeout=2):
+            return True
+    except OSError:
+        return False
 
 
 def widths(page) -> list[int]:
@@ -201,6 +214,41 @@ def run(args: argparse.Namespace) -> dict:
             check(not real_bad, "화면이 부른 주소 중 실패한 것이 없다", "; ".join(real_bad[:3]))
             report["page_problems"] = problems
             check(not problems, "화면 오류(콘솔 error, 예외)가 없다", "; ".join(problems[:3]))
+
+            log("[7] 프로그램 종료 버튼과 다시 실행")
+            # 다운로드 창이 열려 있으면 헤더 버튼이 가려진다. 사람이 하듯 먼저 닫는다
+            page.keyboard.press("Escape")
+            page.wait_for_selector("[role=dialog]", state="detached", timeout=10000)
+            quit_btn = page.locator("button[aria-label='프로그램 종료']")
+            check(quit_btn.count() == 1, "헤더에 종료 버튼이 하나 있다")
+            check(quit_btn.get_attribute("title") == "프로그램 종료", "마우스를 올리면 '프로그램 종료'가 뜬다(title)")
+            check(quit_btn.inner_text().strip() == "", "버튼에는 글자 없이 아이콘만 있다")
+            if proc is not None:
+                # 이미 켜져 있을 때 한 번 더 실행하면 서버를 새로 띄우지 않고 바로 끝나야 한다
+                proc2, _ = smoke.launch(Path(args.exe).resolve(), args, port=port)
+                try:
+                    code2 = proc2.wait(timeout=60)
+                except Exception:  # noqa: BLE001
+                    proc2.kill()
+                    code2 = None
+                check(code2 == 0, "두 번째 실행은 새 서버 없이 바로 끝난다", f"종료 코드 {code2}")
+                check(proc.poll() is None, "먼저 켠 서버는 계속 켜져 있다")
+            quit_btn.click()
+            page.wait_for_selector("[role=dialog] button.primary", timeout=10000)
+            shot("07-종료-확인")
+            page.locator("[role=dialog] button.primary").click()
+            page.wait_for_selector("text=프로그램이 종료되었습니다", timeout=20000)
+            shot("08-종료됨")
+            check(True, "종료 안내 화면이 나온다")
+            if proc is not None:
+                try:
+                    code = proc.wait(timeout=30)
+                except Exception:  # noqa: BLE001
+                    code = None
+                check(code == 0, "서버가 스스로 종료됐다", f"종료 코드 {code}")
+            else:
+                time.sleep(2)
+                check(not smoke_alive(base), "서버가 더 이상 응답하지 않는다")
             browser.close()
         report["ok"] = True
     except Fail as exc:

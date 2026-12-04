@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import logging
 import socket
+import sys
 import threading
 import webbrowser
 
@@ -108,6 +109,7 @@ def create_app() -> FastAPI:
             return PLACEHOLDER
 
     app.state.sweep_stop = None
+    app.state.request_exit = None  # main() 이 서버를 끄는 함수로 바꾼다
 
     @app.on_event("startup")
     def warmup() -> None:
@@ -160,6 +162,10 @@ def _sync_engines(session_factory, entries) -> None:
 
 def _free_port(preferred: int) -> int:
     with socket.socket() as sock:
+        if sys.platform != "win32":
+            # 방금 끈 서버의 포트가 잠시 TIME_WAIT 로 남아 있어도 같은 포트를 다시 쓴다
+            # (uvicorn 은 같은 설정으로 바인딩한다). Windows 에서는 이 옵션이 뜻이 달라 쓰지 않는다.
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             sock.bind(("127.0.0.1", preferred))
             return preferred
@@ -170,6 +176,29 @@ def _free_port(preferred: int) -> int:
         return int(sock.getsockname()[1])
 
 
+def running_instance(port: int, timeout: float = 1.0) -> bool:
+    """이 PC 의 port 에서 이미 이 프로그램이 돌고 있는지(/api/health 로 확인).
+
+    외부 통신 모듈(urllib 등)을 쓰지 않고 127.0.0.1 로만 소켓을 연다.
+    """
+    import json
+
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(b"GET /api/health HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+            data = b""
+            while len(data) < 65536:
+                chunk = sock.recv(8192)
+                if not chunk:
+                    break
+                data += chunk
+        _, _, body = data.partition(b"\r\n\r\n")
+        return json.loads(body or b"{}").get("app") == config.APP_NAME
+    except Exception:
+        return False
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=config.APP_NAME)
     parser.add_argument("--port", type=int, default=8777)
@@ -178,6 +207,14 @@ def main() -> None:
     args = parser.parse_args()
 
     import uvicorn
+
+    # 이미 켜져 있으면 두 번째 서버를 띄우지 않고 그 화면만 연다(시작 메뉴를 또 눌렀을 때).
+    if not args.reload and running_instance(args.port):
+        url = f"http://127.0.0.1:{args.port}/"
+        log.info("이미 실행 중입니다 — %s", url)
+        if not args.no_browser:
+            webbrowser.open(url)
+        return
 
     port = _free_port(args.port)
     url = f"http://127.0.0.1:{port}/"
@@ -190,7 +227,12 @@ def main() -> None:
         uvicorn.run("app.main:create_app", factory=True, host="127.0.0.1", port=port, reload=True)
     else:
         # uvicorn 이 자체 핸들러(sys.stderr)를 붙이지 않게 하고 WARNING 이상만 받는다(F17, I7)
-        uvicorn.run(create_app(), host="127.0.0.1", port=port, log_level="warning", log_config=None)
+        app = create_app()
+        server = uvicorn.Server(uvicorn.Config(
+            app, host="127.0.0.1", port=port, log_level="warning", log_config=None))
+        # 화면의 '프로그램 종료' 버튼(POST /api/shutdown)이 서버를 정상 종료시킨다.
+        app.state.request_exit = lambda: setattr(server, "should_exit", True)
+        server.run()
 
 
 if __name__ == "__main__":

@@ -132,7 +132,7 @@ def all_text(xlsx: bytes) -> list[tuple[str, str, str]]:
     return out
 
 
-def launch(exe: Path, args: argparse.Namespace) -> tuple[subprocess.Popen, int]:
+def launch(exe: Path, args: argparse.Namespace, port: int = 0) -> tuple[subprocess.Popen, int]:
     """exe 를 --no-browser 로 띄운다. 앱은 지정한 포트가 막혀 있으면 조용히 다른 포트로 옮겨 가므로
     비어 있는 포트를 먼저 골라 쓴다. --data-dir / --localappdata 로 데이터 위치를 바꿀 수 있다."""
     env = os.environ.copy()
@@ -143,7 +143,7 @@ def launch(exe: Path, args: argparse.Namespace) -> tuple[subprocess.Popen, int]:
         # 한글·공백이 든 사용자 폴더를 흉내 낸다. 앱은 %LOCALAPPDATA%\voc-masker 에 데이터와 로그를 둔다
         Path(args.localappdata).mkdir(parents=True, exist_ok=True)
         env["LOCALAPPDATA"] = str(Path(args.localappdata).resolve())
-    port = args.port
+    port = port or args.port
     if not port:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))

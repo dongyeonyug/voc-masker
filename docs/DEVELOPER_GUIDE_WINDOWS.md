@@ -88,7 +88,7 @@ installer\build_windows.bat C:\voc-model
 ```powershell
 backend\.venv\Scripts\python.exe installer\e2e_smoke.py --exe "%LOCALAPPDATA%\Programs\VOC Masker\voc-masker.exe" --require-model
 ```
-모델 없는 번들이면 `--allow-dummy` 를 씁니다. 사람이 직접 눌러 보는 항목은 `docs/TESTER_CHECKLIST.md` 입니다.
+모델 없는 번들이면 `--allow-dummy` 를 씁니다. 화면 조작(열·행 크기, 다운로드)과 **종료 버튼·중복 실행 방지**는 `installer\e2e_ui.py`(Playwright, Edge)가 확인합니다. 사람이 직접 눌러 보는 항목은 `docs/TESTER_CHECKLIST.md` 입니다.
 
 ## 5. 올리기와 CI
 ```powershell
@@ -121,5 +121,6 @@ GitHub → **Actions** 에서 워크플로를 고른 뒤 **Run workflow** 에서
 - 프로그램 로그: `%LOCALAPPDATA%\voc-masker\logs` (이벤트와 오류 코드만 기록하고 파일명·민원 내용은 적지 않습니다)
 - 데이터(작업 파일, 산출물, DB): `%LOCALAPPDATA%\voc-masker`
 - 서버 상태: `http://127.0.0.1:8777/api/health` (엔진 이름, 시작 문제 목록)
+- 서버 끄기: 화면의 전원 아이콘, 소스 실행이면 `Ctrl+C`. 설치본은 콘솔 창이 없어서 브라우저를 닫아도 계속 떠 있다
 - 번들 점검: `voc-masker.exe --self-test=imports --out 결과.json`, `--self-test=engine --out 결과.json`
 - CI 실패: 실행 기록의 실패한 단계를 열어 마지막 오류를 봅니다.

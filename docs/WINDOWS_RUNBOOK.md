@@ -127,6 +127,9 @@ installer\build_windows.bat D:\model_parts
 - 한글 사용자명, 공백과 한글이 든 설치 폴더에서도 앱이 켜지고 `/api/health`가 응답한다.
 - 데이터 폴더가 `%LOCALAPPDATA%\voc-masker`에 생긴다. 로그에는 파일명, 경로, 원문이 없다.
 - 제어판(설정 > 앱)에서 제거 항목이 보인다.
+- 콘솔 창이 없다. 브라우저를 닫아도 `voc-masker.exe` 는 작업 관리자에 남아 있고, 화면의 전원 아이콘(**프로그램 종료**)을 누르면
+  사라진다. 켜진 상태에서 다시 실행하면 두 번째 `voc-masker.exe` 가 생기지 않고 같은 화면이 열린다.
+  (CI 의 `installer/e2e_ui.py` 7번 단계가 이 세 가지를 자동으로 확인한다)
 
 **실패 시 조치**
 - 설치가 관리자 승인을 요구하면 `setup.iss`의 `PrivilegesRequired=lowest`가 빠졌는지 확인한다.

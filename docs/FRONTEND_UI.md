@@ -25,7 +25,7 @@ Figma MCP로 업로드(1:2), 처리 진행(1:28), 처리 완료(1:60), 파일 �
 ## 파일 구성
 
 - `frontend/src/App.jsx`: API 호출, 계획/작업 상태, 화면 전환, SSE/폴링, 중복 요청 방지, 미반영 검수 수정 상태.
-- `frontend/src/components/WorkflowLayout.jsx`: Header, StepIndicator, StatusIcon, ErrorPage.
+- `frontend/src/components/WorkflowLayout.jsx`: Header(데이터 관리, 아이콘만 있는 **프로그램 종료** 버튼 — `title`/`aria-label` 이 "프로그램 종료"), ShutdownDialog(확인 → 처리 중이면 409 확인 → 종료 안내 화면), StepIndicator, StatusIcon, ErrorPage.
 - `frontend/src/components/UploadPage.jsx`: 다중 XLSX/XLSM 파일 선택·드롭·제외, 표시 방식 설정.
 - `frontend/src/components/ColumnCheckPage.jsx`: 처리 대상 우선 표시, 제외 열 조정, 정형 개인정보 경고, 통계 접기.
 - `frontend/src/components/JobPage.jsx`: 진행/결과 화면, 단계·경과 시간, 파일별 실패, 다운로드 표시 정책.

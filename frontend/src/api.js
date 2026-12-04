@@ -53,6 +53,8 @@ export const api = {
   editGrid: (id, edit) => fetch(`api/jobs/${id}/review/grid/edit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(edit) }).then(json),
   validateReview: id => fetch(`api/jobs/${id}/review/validate`, { method: 'POST' }).then(json),
   health: () => fetch('api/health').then(json),
+  // 프로그램 종료. 사용자 지정 머리글은 다른 웹페이지가 몰래 종료시키지 못하게 하는 장치다.
+  shutdown: (force = false) => fetch(`api/shutdown${force ? '?force=true' : ''}`, { method: 'POST', headers: { 'X-VOC-Action': 'shutdown' } }).then(json),
 
   engines: () => fetch('api/engines').then(json),
 

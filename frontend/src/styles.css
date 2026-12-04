@@ -2252,3 +2252,46 @@ tbody.row-fixed > tr > td {
   bottom: 0;
   height: 8px;
 }
+
+/* 헤더 오른쪽 버튼 묶음과 프로그램 종료 */
+.bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.shutdown-dialog {
+  width: min(480px, 100%);
+}
+.shutdown-dialog p {
+  margin: 0;
+  line-height: 1.7;
+}
+.shutdown-done {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--bg);
+  text-align: center;
+}
+.shutdown-done h1 {
+  margin: 0;
+  font-size: 20px;
+}
+.shutdown-done p {
+  margin: 0;
+  line-height: 1.7;
+}
+.shutdown-done .sub {
+  color: var(--muted);
+  font-size: 14px;
+}
+.header-button.icon-only {
+  min-width: 36px;
+  padding: 6px 9px;
+  justify-content: center;
+}

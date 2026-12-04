@@ -12,6 +12,7 @@ import asyncio
 import io
 import json
 import logging
+import threading
 import zipfile
 import uuid
 from datetime import datetime, timezone
@@ -22,7 +23,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse, StreamingResponse, Response
 
-from .. import config
+from .. import config, logging_setup
 from ..core import masking
 from ..engines import regex_only
 from ..engines.base import PII_LABELS, SEVERITY, USER_TYPES
@@ -171,6 +172,60 @@ def health(request: Request) -> dict:
         "problems": st.startup_problems,
         "engine": _engine_info(st.registry.get(None)),
     }
+
+
+#: 종료 요청에 반드시 붙어야 하는 머리글. 다른 웹페이지가 브라우저를 통해 이 주소로
+#: 몰래 종료를 요청하지 못하게 한다(사용자 지정 머리글은 교차 출처 요청에서 사전 확인을 거치고, 이 서버는 허용하지 않는다).
+SHUTDOWN_HEADER = "x-voc-action"
+SHUTDOWN_VALUE = "shutdown"
+_LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
+
+
+def _host_only(value: str) -> str:
+    value = (value or "").strip().lower()
+    if value.startswith("["):
+        return value.split("]", 1)[0] + "]"
+    return value.split(":", 1)[0]
+
+
+def _active_job_ids(request: Request) -> list[str]:
+    runner = _state(request).runner
+    with runner._lock:
+        states = list(runner.jobs.items())
+    return [jid for jid, s in states if s.status in ("queued", "running")]
+
+
+@router.post("/shutdown")
+def shutdown(request: Request, force: bool = False) -> dict:
+    """프로그램(서버)을 끈다. 화면의 '프로그램 종료' 버튼이 부른다.
+
+    - 사용자 지정 머리글이 없거나 Host·Origin 이 이 PC(127.0.0.1)가 아니면 거부한다.
+    - 처리 중인 작업이 있으면 force 없이는 409 로 알린다. force 면 작업을 취소하고 끈다
+      (중단된 작업은 다음 실행에서 이어서 할 수 있다).
+    """
+    if request.headers.get(SHUTDOWN_HEADER, "").lower() != SHUTDOWN_VALUE:
+        raise HTTPException(403, "종료 요청 형식이 올바르지 않습니다")
+    if _host_only(request.headers.get("host", "")) not in _LOCAL_HOSTS:
+        raise HTTPException(403, "이 PC에서 보낸 요청만 받습니다")
+    origin = request.headers.get("origin")
+    if origin and _host_only(origin.split("://", 1)[-1]) not in _LOCAL_HOSTS:
+        raise HTTPException(403, "이 PC에서 보낸 요청만 받습니다")
+
+    st = _state(request)
+    active = _active_job_ids(request)
+    if active and not force:
+        raise HTTPException(409, {"code": "E_JOBS_RUNNING", "message":
+                                  f"처리 중인 작업이 {len(active)}개 있습니다. 지금 끄면 작업이 중단됩니다.",
+                                  "active_jobs": len(active)})
+    for jid in active:
+        st.runner.cancel(jid)
+
+    request_exit = getattr(st, "request_exit", None)
+    logging_setup.event(log, "shutdown_requested", forced=bool(active))
+    if request_exit is not None:
+        # 응답이 나간 뒤에 끈다. 취소한 작업이 상태를 저장할 시간도 잠깐 준다.
+        threading.Timer(0.8 if active else 0.3, request_exit).start()
+    return {"stopping": request_exit is not None, "cancelled_jobs": len(active)}
 
 
 def _engine_info(entry) -> dict:
