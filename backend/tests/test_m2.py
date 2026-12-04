@@ -5,7 +5,6 @@
 """
 from __future__ import annotations
 
-import resource
 import sys
 import tempfile
 import threading
@@ -39,6 +38,25 @@ def check(label: str, cond: bool, detail: str = "") -> None:
 
 
 def mb() -> float:
+    """이 프로세스가 쓴 최대 메모리(MB). 윈도우에는 resource 모듈이 없어 PeakWorkingSetSize 를 쓴다."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        class Counters(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                        ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                        ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+
+        counters = Counters()
+        counters.cb = ctypes.sizeof(Counters)
+        handle = ctypes.windll.kernel32.GetCurrentProcess()
+        ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(handle), ctypes.byref(counters), counters.cb)
+        return counters.PeakWorkingSetSize / (1024 * 1024)
+    import resource
+
     value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     # Linux는 KB, macOS는 bytes를 반환한다.
     return value / (1024 * 1024 if sys.platform == "darwin" else 1024)

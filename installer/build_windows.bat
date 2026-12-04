@@ -81,6 +81,8 @@ echo  3/8  검증 (실패하면 중단한다)
 echo ============================================================
 cd /d "%ROOT%\backend" || goto :fail
 set "VOCMASK_FIXED_FORM=1"
+REM 테스트 출력의 한글·기호가 cp1252/cp949 콘솔에서 깨져 실패하지 않게 한다
+set "PYTHONUTF8=1"
 for %%F in (tests\test_*.py) do (python -m tests.%%~nF || goto :test_fail)
 REM test_m8 은 고정 양식을 끈 상태에서도 한 번 더 돌린다
 set "VOCMASK_FIXED_FORM=0"

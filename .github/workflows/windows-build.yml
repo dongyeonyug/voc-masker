@@ -103,6 +103,7 @@ jobs:
         working-directory: backend
         env:
           VOCMASK_FIXED_FORM: '1'
+          PYTHONUTF8: '1'
         run: |
           # 한 모듈이 실패해도 끝까지 돌려 실패 목록을 한 번에 본다(윈도우 첫 실행에서 여러 곳이 깨질 수 있다)
           $failed = @()
