@@ -232,5 +232,44 @@ class SafetyTest(unittest.TestCase):
         wb = load_workbook(job.files[0].out_path)
         self.assertTrue(wb[sheet]['C2'].value.startswith('[이름]')); wb.close()
 
+    def note_workbook(self, name, rows):
+        """정상 시트 '접수' 와, 머리글을 찾을 수 없는 작은 시트 '참고' 가 함께 있는 파일."""
+        src = self.sample(name)
+        wb = load_workbook(src); note = wb.create_sheet('참고')
+        for row in rows: note.append(row)
+        wb.save(src); wb.close()
+        return src
+
+    def exclude_note_sheet(self, src):
+        plan = PlanStore().create([(src, src.name)])
+        return [{'group': g.gid, 'file_idx': m.file_idx, 'sheet': m.sheet, 'col_key': c.col_key, 'mode': 'exclude'}
+                for g in plan.groups for m in g.members if m.sheet == '참고' for c in g.columns]
+
+    def test_headerless_sheet_blocks_download_only_until_it_is_excluded(self):
+        """F1: 머리글 없는 보조 시트를 '처리하지 않음'으로 바꾸면 다운로드가 풀려야 한다."""
+        src = self.note_workbook('with-note.xlsx', [['메모 내용']])
+        _, blocked = self.start([src])
+        self.assertEqual(blocked.status, 'done')
+        result = self.review.validate_grid(blocked.id, rebuild=True)
+        self.assertFalse(result['ok'])
+        # 안내는 어느 시트가 문제인지 알려 줘야 한다
+        self.assertTrue(any('참고' in str(i.get('reason', '')) for i in result['issues']), result)
+        changes = self.exclude_note_sheet(src)
+        self.assertTrue(changes)
+        _, job = self.start([src], changes)
+        self.assertEqual(job.status, 'done')
+        result = self.review.validate_grid(job.id, rebuild=True)
+        self.assertTrue(result['ok'], result)
+        self.review.download_guard(job.id)
+        wb = load_workbook(job.files[0].out_path)
+        self.assertEqual(wb.sheetnames, ['접수', '참고'])
+        self.assertEqual(wb['참고']['A1'].value, '메모 내용'); wb.close()
+
+    def test_headerless_sheet_that_is_still_processed_stays_blocked(self):
+        """시트를 제외한 것이 아니라면 머리글 없는 시트를 조용히 통과시키지 않는다(안전 장치 유지)."""
+        src = self.note_workbook('keep-note.xlsx', [['메모 내용']])
+        _, job = self.start([src], [{'group': 'g1', 'col_key': 'B', 'mode': 'keep'}])
+        self.assertFalse(self.review.validate_grid(job.id, rebuild=True)['ok'])
+
 if __name__ == '__main__': unittest.main()
 

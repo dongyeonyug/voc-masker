@@ -123,6 +123,7 @@ def validate(state, db):
         originals[(cell.file_idx, cell.sheet, cell.row_no, cell.col_index)] = cell.text
         db.update_review(cell.id, flags, reason, result.damage_ratio, required)
     policies = state.column_actions or defaults(state.groups)
+    off_sheets = excluded_sheets(state)
     artifacts = [f.out_path for f in state.files if f.out_path]
     if state.combined_path: artifacts.append(state.combined_path)
     if len(state.files) > 1 and not state.combined_path: blockers.append('통합 결과를 생성하지 못했습니다.')
@@ -137,10 +138,15 @@ def validate(state, db):
             sheet_plans = {s.sheet: s for s in slot.plan.sheets} if slot.plan else {}
             for ws in wb.worksheets:
                 sp = sheet_plans.get(ws.title)
+                # '처리하지 않음'으로 둔 시트는 결과 파일에 원본 그대로이고 검사 대상이 아니다.
+                # 머리글을 못 찾았다고 파일 전체의 다운로드를 막지 않는다(메모·참고용 작은 시트).
+                sheet_excluded = (slot.name, ws.title) in off_sheets
                 original_ws = source[ws.title]
                 original_values = {(rn, ci): value for rn, row in enumerate(original_ws.iter_rows(values_only=True), 1) for ci, value in enumerate(row, 1)}
                 if (ws.max_row, ws.max_column) != (original_ws.max_row, original_ws.max_column): blockers.append('결과의 행·열 구성이 원본과 다릅니다.')
-                if not sp or not sp.header_row: blockers.append('머리글 위치를 확인할 수 없는 시트가 있습니다.')
+                if not sheet_excluded and (not sp or not sp.header_row):
+                    blockers.append(f'‘{ws.title}’ 시트의 머리글 위치를 확인할 수 없습니다. '
+                                    '열 선택 화면에서 이 시트를 ‘처리하지 않음’으로 바꿔 주세요.')
                 for row in ws.iter_rows():
                     for cell in row:
                         value = cell.value
